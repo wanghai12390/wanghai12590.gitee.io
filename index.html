@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>英雄VS怪兽 💥</title>
+<style>
+* {
+  margin:0; padding:0; box-sizing:border-box;
+  -webkit-user-select:none; user-select:none;
+  -webkit-touch-callout: none;
+}
+body {
+  background: #101820;
+  display: flex; justify-content: center; align-items: center;
+  min-height: 100vh; font-family: Arial, sans-serif;
+}
+#game {
+  width: 100vw;
+  max-width: 700px;
+  height: 85vh;
+  background: linear-gradient(#1c2a3a, #111822);
+  border: 3px solid #e63946;
+  border-radius: 12px;
+  position: relative;
+  overflow: hidden;
+}
+
+/* 英雄：自定义照片 */
+#hero {
+  width: 90px;
+  height: 120px;
+  background: url('hero.jpg') no-repeat center/cover;
+  position: absolute;
+  bottom: 60px;
+  left: 80px;
+  transition: left 0.08s linear;
+}
+/* 怪兽：自定义照片 */
+#monster {
+  width: 110px;
+  height: 140px;
+  background: url('monster.jpg') no-repeat center/cover;
+  position: absolute;
+  bottom: 50px;
+  right: 80px;
+}
+
+/* 血条区域 */
+.hp-area {
+  position: absolute;
+  top: 15px;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  padding: 0 20px;
+}
+.hp-bar {
+  width: 40%;
+  height: 12px;
+  background: #333;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.hp-fill {
+  height: 100%;
+  transition: width 0.2s;
+}
+#hero-hp .hp-fill { background: #3a86ff; }
+#monster-hp .hp-fill { background: #e63946; }
+.hp-text {
+  color: #fff;
+  font-size: 14px;
+  font-weight: bold;
+  margin-bottom: 4px;
+}
+
+/* 左侧轮盘 */
+#joystick {
+  width: 100px;
+  height: 100px;
+  background: rgba(255,255,255,0.15);
+  border-radius: 50%;
+  position: absolute;
+  bottom: 30px;
+  left: 30px;
+}
+#joystick-knob {
+  width: 50px;
+  height: 50px;
+  background: rgba(255,255,255,0.4);
+  border-radius: 50%;
+  position: absolute;
+  top: 25px;
+  left: 25px;
+}
+
+/* 右侧技能区 */
+#skills {
+  position: absolute;
+  bottom: 30px;
+  right: 20px;
+  display: flex;
+  gap: 10px;
+}
+.skill-btn {
+  width: 60px;
+  height: 60px;
+  border-radius: 10px;
+  color: white;
+  font-size: 12px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255,255,255,0.2);
+  border: 2px solid #fff;
+  position: relative;
+}
+.skill-btn.cd::after {
+  content: attr(data-cd);
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: rgba(0,0,0,0.6);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#atk { background: #ff9f1c; }
+#skill1 { background: #e63946; }
+#skill2 { background: #3a86ff; }
+#skill3 { background: #7209b7; }
+</style>
+</head>
+<body>
+<div id="game">
+  <div class="hp-area">
+    <div>
+      <div class="hp-text">英雄血量：100</div>
+      <div id="hero-hp" class="hp-bar"><div class="hp-fill" style="width:100%"></div></div>
+    </div>
+    <div>
+      <div class="hp-text">怪兽血量：300</div>
+      <div id="monster-hp" class="hp-bar"><div class="hp-fill" style="width:100%"></div></div>
+    </div>
+  </div>
+
+  <div id="hero"></div>
+  <div id="monster"></div>
+
+  <div id="joystick">
+    <div id="joystick-knob"></div>
+  </div>
+
+  <div id="skills">
+    <div class="skill-btn" id="atk">平A</div>
+    <div class="skill-btn" id="skill1">技能1</div>
+    <div class="skill-btn" id="skill2">技能2</div>
+    <div class="skill-btn" id="skill3">技能3</div>
+  </div>
+</div>
+
+<script>
+const hero = document.getElementById('hero');
+const monster = document.getElementById('monster');
+const heroHpFill = document.querySelector('#hero-hp .hp-fill');
+const monsterHpFill = document.querySelector('#monster-hp .hp-fill');
+const heroHpText = document.querySelector('#hero-hp').previousElementSibling;
+const monsterHpText = document.querySelector('#monster-hp').previousElementSibling;
+
+let heroHp = 100;
+let monsterHp = 300; // 英雄3倍血量
+let heroX = 80;
+const gameWidth = document.getElementById('game').clientWidth;
+const skillCd = 5000; // 所有技能5秒CD
+let skillOnCd = [false, false, false, false]; // 平A, 技能1,2,3
+
+// --- 怪兽自动回血（每0.5秒回2点）---
+setInterval(() => {
+  if (monsterHp < 300) {
+    monsterHp = Math.min(300, monsterHp + 2);
+    updateMonsterHp();
+  }
+}, 500);
+
+// --- 怪兽还手攻击（每3秒攻击一次）---
+setInterval(() => {
+  if (isNear()) {
+    heroHp = Math.max(0, heroHp - 15);
+    updateHeroHp();
+    alert('💢 怪兽还手了！造成15点伤害！');
+    if (heroHp <= 0) {
+      alert('💀 你被怪兽打败了！');
+      heroHp = 100;
+      monsterHp = 300;
+      updateHeroHp();
+      updateMonsterHp();
+    }
+  }
+}, 3000);
+
+function updateHeroHp() {
+  heroHpFill.style.width = `${heroHp}%`;
+  heroHpText.textContent = `英雄血量：${heroHp}`;
+}
+function updateMonsterHp() {
+  monsterHpFill.style.width = `${monsterHp / 3}%`;
+  monsterHpText.textContent = `怪兽血量：${monsterHp}`;
+}
+
+// --- 近战距离判断 ---
+function isNear() {
+  const heroRight = heroX + 90;
+  const monsterLeft = gameWidth - 80 - 110;
+  return Math.abs(heroRight - monsterLeft) < 120;
+}
+
+// --- 技能系统 ---
+function useSkill(index, damage, msg) {
+  if (skillOnCd[index]) return;
+  skillOnCd[index] = true;
+  const btn = document.querySelectorAll('.skill-btn')[index];
+  btn.classList.add('cd');
+  let cdLeft = skillCd / 1000;
+  btn.setAttribute('data-cd', cdLeft);
+  const cdTimer = setInterval(() => {
+    cdLeft--;
+    btn.setAttribute('data-cd', cdLeft);
+    if (cdLeft <= 0) {
+      clearInterval(cdTimer);
+      skillOnCd[index] = false;
+      btn.classList.remove('cd');
+      btn.removeAttribute('data-cd');
+    }
+  }, 1000);
+
+  if (isNear()) {
+    monsterHp = Math.max(0, monsterHp - damage);
+    updateMonsterHp();
+    alert(msg);
+    if (monsterHp <= 0) {
+      alert('🎉 胜利！你打败了怪兽！');
+      monsterHp = 300;
+      updateMonsterHp();
+    }
+  }
+}
+
+document.getElementById('atk').ontouchstart = () => useSkill(0, 10, '🗡️ 平A命中！造成10点伤害！');
+document.getElementById('skill1').ontouchstart = () => useSkill(1, 30, '⚡ 技能1命中！造成30点伤害！');
+document.getElementById('skill2').ontouchstart = () => useSkill(2, 25, '🌪️ 技能2命中！造成25点伤害！');
+document.getElementById('skill3').ontouchstart = () => useSkill(3, 40, '💥 技能3爆发！造成40点伤害！');
+
+// --- 左侧轮盘移动 ---
+const knob = document.getElementById('joystick-knob');
+let moving = 0; // -1左 1右 0停
+
+knob.ontouchstart = (e) => e.preventDefault();
+knob.ontouchmove = (e) => {
+  e.preventDefault();
+  const rect = document.getElementById('joystick').getBoundingClientRect();
+  const x = e.touches[0].clientX - rect.left - 50;
+  if (x < -30) moving = -1;
+  else if (x > 30) moving = 1;
+  else moving = 0;
+};
+knob.ontouchend = () => moving = 0;
+
+// --- 持续移动更新 ---
+setInterval(() => {
+  if (moving === -1) heroX = Math.max(0, heroX - 8);
+  if (moving === 1) heroX = Math.min(gameWidth - 90, heroX + 8);
+  hero.style.left = heroX + 'px';
+}, 20);
+
+// --- 电脑端键盘控制 ---
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') moving = -1;
+  if (e.key === 'ArrowRight') moving = 1;
+  if (e.key === ' ') useSkill(0, 10, '🗡️ 平A命中！造成10点伤害！');
+  if (e.key === '1') useSkill(1, 30, '⚡ 技能1命中！造成30点伤害！');
+  if (e.key === '2') useSkill(2, 25, '🌪️ 技能2命中！造成25点伤害！');
+  if (e.key === '3') useSkill(3, 40, '💥 技能3爆发！造成40点伤害！');
+});
+document.addEventListener('keyup', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') moving = 0;
+});
+</script>
+</body>
+</html>
